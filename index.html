@@ -1,0 +1,153 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sổ học TOEIC</title><style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#1d2b36;--mute:#637583;--line:#d8e1e7;--ac:#2f6f8f;--ok:#2e7d5b;--no:#b4483f}
+.dark{--bg:#141c23;--card:#1d2831;--ink:#e4ecf1;--mute:#93a5b3;--line:#324250;--ac:#79b8d6;--ok:#6cc29b;--no:#e58d84}
+*{box-sizing:border-box}body{margin:0;display:flex;min-height:100vh;background:var(--bg);color:var(--ink);font:15px/1.6 "Be Vietnam Pro",system-ui,sans-serif}
+nav{width:180px;padding:16px 10px;border-right:1px solid var(--line)}nav button{display:block;width:100%;text-align:left;border:0;background:none}nav .on{background:var(--card);color:var(--ac);font-weight:700}
+main{flex:1;padding:24px;min-width:0;max-width:1000px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px}button{cursor:pointer}.p{background:var(--ac);border-color:var(--ac);color:var(--bg)}
+textarea{width:100%}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:10px 0}.big{font-size:28px;text-align:center;white-space:pre-wrap}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top;white-space:pre-wrap}td textarea{min-width:130px}
+.warn{background:color-mix(in srgb,var(--no) 14%,transparent)}.m{color:var(--mute)}.ok{color:var(--ok)}.no{color:var(--no)}
+#toast{position:fixed;bottom:16px;right:16px;background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px}
+@media(max-width:650px){body{display:block}nav{width:auto;display:flex;overflow-x:auto;border:0;padding:6px}main{padding:12px}}
+</style></head><body><nav></nav><main>Đang tải dữ liệu…</main><div id="toast" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+//PARSER
+const POS=['cụm danh từ','cụm động từ','cụm tính từ','cụm trạng từ','cụm giới từ','danh từ','động từ','tính từ','trạng từ','giới từ','liên từ','đại từ','mạo từ','thán từ','thành ngữ','cụm từ'];
+const VN=/[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i;
+function parseVocab(text){
+ text=text.normalize('NFC').replace(/\*\*/g,'');
+ const P='(?:cụm phân từ|'+POS.join('|')+')',POSX=P+'(?:\\s*\\/\\s*'+P+')*(?:\\s*\\([^)\\n]*\\))?';
+ const heads=[...text.matchAll(new RegExp('(?<=^|[.!?]["”\']?|\\n)\\s*([A-Za-z][A-Za-z0-9\' \\-]{0,60}?)[ \\t]*('+POSX+')','g'))],out=[];
+ if(!heads.length)return text.trim()?[{f:[text.trim(),'','','','',''],flag:'Không thấy từ + từ loại'}]:[];
+ const pre=text.slice(0,heads[0].index).trim();if(pre)out.push({f:[pre,'','','','',''],flag:'Đoạn đầu không nhận diện được'});
+ heads.forEach((h,i)=>{
+  let s=text.slice(h.index+h[0].length,i+1<heads.length?heads[i+1].index:text.length).trim(),vi='',ko='',ex='',tr='',flag='';
+  const k=s.match(/~?[가-힣ㄱ-ㆎ][가-힣ㄱ-ㆎ0-9\s,;\/()·~\[\]→-]*(?:을 둔|로 둘러싸인)?/);
+  if(!k){vi=s;flag='Thiếu tiếng Hàn: tự tách các trường';}
+  else{let at=k.index;const lead=s.slice(0,at).match(/[~(]+\s*$/);if(lead)at=lead.index;
+   vi=s.slice(0,at).trim();ko=s.slice(at,k.index+k[0].length).trim();s=s.slice(k.index+k[0].length).trim();
+   for(const b of s.matchAll(/[.!?]["”']?\s*(?=["“]?\p{Lu})/gu)){
+    const l=s.slice(0,b.index+b[0].length),r=s.slice(l.length);
+    if(!VN.test(l)&&VN.test(r.split(/[.!?]/)[0])){ex=l.trim();tr=r.trim();break;}}
+   if(!ex){ex=s;flag='Không tách chắc được ví dụ và bản dịch';}
+   if(/[가-힣]/.test(ex+tr))flag='Có thể lẫn từ khác';}
+  if(!flag&&(!vi||!ko||!ex||!tr))flag='Thiếu trường';
+  out.push({f:[h[1].trim(),h[2],vi,ko,ex,tr],flag});});
+ return out;}
+function mergeRows(rows,n){const out=[];
+ for(const r of rows.slice(1)){const c=[...Array(n)].map((_,i)=>String(r[i]??'').trim());
+  if(!c.some(x=>x))continue;
+  if(!c[0]&&out.length){const f=out.at(-1).f;c.forEach((x,i)=>{if(x)f[i]+=(f[i]?'\n':'')+x})}else out.push({f:c,flag:''});}
+ out.forEach(r=>r.flag=r.f.includes('')?'Thiếu trường':'');return out;}
+function tableRows(text){
+ const cut=r=>r.trim().replace(/^\|/,'').split(/(?<!\\)\|/);
+ const raw=[];let cur='',width=0;
+ for(const l of text.split(/\r?\n/)){
+  if(l.trim().startsWith('|')&&(!cur||cur.trim().endsWith('|')||cut(cur).length>width)){if(cur)raw.push(cur);cur=l;}
+  else if(cur&&l.trim())cur+='\n'+l;
+  if(!raw.length&&cur)width=cut(cur).length-1;}
+ if(cur)raw.push(cur);
+ const clean=x=>x.replace(/\\\|/g,'|').replace(/<br\s*\/?>/gi,'\n').replace(/\*\*/g,'').trim();
+ const rows=raw.map(r=>{const c=cut(r),tail=c.length>1?c.pop().trim():'';if(tail)c[c.length-1]+='\n'+tail;return c.map(clean)}).filter(r=>!r.every(c=>/^:?-+:?$/.test(c)));
+ if(rows.length<2)return[];
+ const keys=[/ngữ pháp|grammar/i,/giải thích|explanation/i,/cách dùng|cấu trúc|usage/i,/ví dụ|example/i],idx=keys.map(k=>rows[0].findIndex(h=>k.test(h.normalize('NFC'))));
+ return rows.slice(1).map(r=>{const f=idx.map(i=>r[i]||'');return{f,flag:idx.includes(-1)?'Thiếu cột tiêu đề':r.length!==rows[0].length?'Số ô không khớp':f.includes('')?'Thiếu trường':''};});}
+//END
+const K={v:{name:'Vocabulary',cols:['English','Part of Speech','Vietnamese','Korean','Example','Example Translation']},g:{name:'Grammar',cols:['Grammar','Explanation','Usage','Example']}};
+let D={v:[],g:[],log:[],set:{dark:false,sound:true}},db,page='dash',preview=null,queue=[],S=null,filter={q:'',s:'',pos:''};
+const $=s=>document.querySelector(s),e=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),uid=()=>Math.random().toString(36).slice(2,10),shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function toast(m){$('#toast').textContent=m;$('#toast').hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$('#toast').hidden=true,3000)}
+const save=()=>new Promise(res=>{try{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(D,'data');t.oncomplete=res;t.onerror=()=>toast('Lưu thất bại')}catch(x){toast('Không lưu được. Hãy xuất backup!')}});
+const item=f=>({id:uid(),f,fav:false,box:0,n:0,ok:0,bad:0,due:0,last:0,lapse:false});
+const status=x=>!x.n?'New':x.lapse||x.due<=Date.now()?'Review':x.box>=4?'Mastered':'Learning';
+const weak=x=>x.bad>1||(x.n&&x.ok/x.n<.6);
+const acc=a=>{const n=a.reduce((s,x)=>s+x.n,0);return n?Math.round(100*a.reduce((s,x)=>s+x.ok,0)/n)+'%':'–'};
+const btn=(t,f,c='')=>`<button class="${c}" onclick="${f}">${t}</button>`;
+const opt=(a,v)=>a.map(([k,t])=>`<option value="${e(k)}" ${k===v?'selected':''}>${e(t)}</option>`).join('');
+function go(p){queue=[];page=p;preview=null;S=null;filter={q:'',s:'',pos:''};render()}
+function render(){
+ document.documentElement.className=D.set.dark?'dark':'';
+ $('nav').innerHTML=[['dash','Dashboard'],['v','Vocabulary'],['g','Grammar'],['prac','Practice'],['stat','Statistics'],['set','Settings']].map(([p,t])=>btn(t,`go('${p}')`,p===page?'on':'')).join('');
+ const m=$('main');
+ if(S)return study();
+ if(preview)return showPreview();
+ if(page==='v'||page==='g')return library(page);
+ if(page==='prac'){m.innerHTML=`<h1>Practice</h1><h2>Vocabulary</h2>${setup('v')}<h2>Grammar</h2>${setup('g')}`;return}
+ if(page==='set'){m.innerHTML=`<h1>Settings</h1><div class="row">${btn(D.set.dark?'Chế độ sáng':'Chế độ tối',"tog('dark')")}${btn('Âm thanh: '+(D.set.sound?'bật':'tắt'),"tog('sound')")}${btn('Toàn màn hình','document.documentElement.requestFullscreen?.()')}</div><div class="row">${btn('Xuất backup JSON',"dl('toeic-backup.json',JSON.stringify(D))",'p')}<label>Khôi phục: <input type="file" accept=".json" onchange="restore(this)"></label>${btn('Xóa toàn bộ dữ liệu','wipe()','no')}</div>`;return}
+ const days=[...Array(7)].map((_,i)=>new Date(Date.now()-(6-i)*864e5).toDateString());
+ const card=k=>{const a=D[k];return`<div class="box"><h3>${K[k].name}</h3>Tổng: <b>${a.length}</b><br>Đã học: ${a.filter(x=>x.n).length}<br>Thành thạo: ${a.filter(x=>status(x)==='Mastered').length}<br>Cần ôn: ${a.filter(x=>status(x)==='Review').length}<br>Chính xác: ${acc(a)}</div>`};
+ const chart=k=>{const c=days.map(d=>D.log.filter(l=>l.k===k&&new Date(l.d).toDateString()===d).reduce((s,l)=>s+l.n,0)),mx=Math.max(1,...c);return`<div class="box">${K[k].name}: số câu 7 ngày qua${days.map((d,i)=>`<div class="row" style="margin:2px 0"><small style="width:50px">${new Date(d).getDate()}/${new Date(d).getMonth()+1}</small><span style="width:${c[i]/mx*60}%;height:10px;background:var(--ac)"></span><small>${c[i]}</small></div>`).join('')}</div>`};
+ m.innerHTML=`<h1>${page==='dash'?'Dashboard':'Statistics'}</h1>${card('v')}${card('g')}<p>Tổng thời gian: ${Math.round(D.log.reduce((s,l)=>s+l.sec,0)/60)} phút. Phiên: ${D.log.length}. Câu đã làm: ${D.log.reduce((s,l)=>s+l.n,0)}.</p>${chart('v')}${chart('g')}<h3>${page==='dash'?'Gần đây':'Lịch sử'}</h3>${D.log.slice().reverse().slice(0,page==='dash'?5:100).map(l=>`<div>${new Date(l.d).toLocaleString('vi')}: ${K[l.k].name}, đúng ${l.ok}/${l.n}</div>`).join('')||'<p class="m">Chưa có phiên nào. Thêm dữ liệu ở Vocabulary hoặc Grammar rồi vào Practice.</p>'}${page==='stat'?['v','g'].map(k=>`<h3>Hay sai: ${K[k].name}</h3>`+(D[k].filter(x=>x.bad).sort((a,b)=>b.bad-a.bad).slice(0,10).map(x=>`<div>${e(x.f[0])}: sai ${x.bad}/${x.n}, ôn ${Math.max(0,x.n-1)} lần, học gần nhất ${new Date(x.last).toLocaleDateString('vi')}</div>`).join('')||'<p class="m">Chưa có</p>')).join(''):''}`}
+function library(k){
+ const c=K[k].cols;
+ $('main').innerHTML=`<h1>${K[k].name}</h1><div class="box">Nhập từ Excel (sheet 1: từ vựng, sheet 2: ngữ pháp): <input type="file" accept=".xlsx,.xls" onchange="excel(this)"></div><h3>Khung nhận diện nội dung</h3><textarea id="paste" rows="5" placeholder="${k==='v'?'Dán cả đoạn: từ, từ loại, nghĩa Việt, tiếng Hàn, ví dụ, bản dịch (viết liền cũng được)':'Dán bảng Markdown: | Ngữ pháp | Giải thích | Cách dùng | Ví dụ |'}"></textarea><div class="row">${btn('Xem trước dữ liệu dán',`doPaste('${k}')`,'p')}${btn('Thêm thủ công',`manual('${k}')`)}<label>Import CSV/JSON <input type="file" accept=".csv,.json" onchange="imp(this,'${k}')"></label>${btn('Export CSV',`expCSV('${k}')`)}${btn('Export JSON',`dl('${k}.json',JSON.stringify(D.${k}.map(x=>x.f)))`)}</div>
+ <div class="row"><input placeholder="Tìm" value="${e(filter.q)}" oninput="filter.q=this.value;list('${k}')"><select onchange="filter.s=this.value;list('${k}')">${opt([['','Mọi trạng thái'],['New','New'],['Learning','Learning'],['Review','Review'],['Mastered','Mastered'],['fav','Yêu thích']],filter.s)}</select>${k==='v'?`<select onchange="filter.pos=this.value;list('v')">${opt([['','Mọi từ loại'],...[...new Set(D.v.map(x=>x.f[1]))].map(p=>[p,p])],filter.pos)}</select>`:''}</div><div id="list"></div>`;list(k)}
+function list(k){
+ const a=D[k].filter(x=>x.f.join(' ').toLowerCase().includes(filter.q.toLowerCase())&&(!filter.s||(filter.s==='fav'?x.fav:status(x)===filter.s))&&(!filter.pos||x.f[1]===filter.pos));
+ $('#list').innerHTML=a.map(x=>`<details class="box"><summary><b>${e(x.f[0])}</b> <span class="m">${e(x.f[k==='v'?2:2])} (${status(x)})</span></summary>${info(k,x)}<div class="row">${btn(x.fav?'★ Bỏ thích':'☆ Yêu thích',`fav('${k}','${x.id}')`)}${btn('Sửa',`edit('${k}','${x.id}')`)}${btn('Xóa',`del('${k}','${x.id}')`,'no')}</div></details>`).join('')||'<p class="m">Không có mục nào.</p>'}
+const info=(k,x)=>K[k].cols.map((c,i)=>`<div style="white-space:pre-wrap"><span class="m">${c}:</span> ${e(x.f[i])}</div>`).join('');
+const find=(k,id)=>D[k].find(x=>x.id===id);
+function fav(k,id){const x=find(k,id);x.fav=!x.fav;save();list(k)}
+async function del(k,id){if(!confirm('Xóa mục này?'))return;D[k]=D[k].filter(x=>x.id!==id);await save();list(k);toast('Đã xóa')}
+const blank=k=>({f:K[k].cols.map(()=>''),flag:''});
+function manual(k){preview={k,rows:[blank(k)]};render()}
+function edit(k,id){preview={k,id,rows:[{f:[...find(k,id).f],flag:''}]};render()}
+function doPaste(k){const t=$('#paste').value,r=k==='v'?parseVocab(t):tableRows(t);if(!r.length)return toast('Không đọc được dữ liệu. Kiểm tra lại định dạng.');preview={k,rows:r};render()}
+function showPreview(){const{k,rows,id}=preview;
+ $('main').innerHTML=`<h1>${id?'Sửa':'Xem trước'}: ${K[k].name}</h1><p class="m">Chưa lưu. Dòng tô màu cần kiểm tra.</p><div class="wrap"><table><tr>${K[k].cols.map(c=>`<th>${c}</th>`).join('')}<th></th></tr>${rows.map((r,i)=>`<tr class="${r.flag?'warn':''}">${r.f.map((v,j)=>`<td><textarea oninput="preview.rows[${i}].f[${j}]=this.value">${e(v)}</textarea></td>`).join('')}<td>${e(r.flag)}<br>${btn('Bỏ dòng',`preview.rows.splice(${i},1);render()`)}</td></tr>`).join('')}</table></div><div class="row">${id?'':btn('Thêm dòng',`preview.rows.push(blank('${k}'));render()`)}${btn('Xác nhận lưu','commit()','p')}${btn('Hủy','preview=null;queue=[];render()')}</div>`}
+async function commit(){const{k,rows,id}=preview;
+ if(!rows.length||rows.some(r=>!r.f[0].trim()||!r.f[2].trim()))return toast(`Cần điền ${K[k].cols[0]} và ${K[k].cols[2]}`);
+ if(rows.some(r=>r.flag)&&!confirm('Còn dòng được đánh dấu. Cậu đã kiểm tra và muốn lưu?'))return;
+ if(id)find(k,id).f=rows[0].f;else{const has=new Set(D[k].map(x=>JSON.stringify(x.f))),add=rows.filter(r=>!has.has(JSON.stringify(r.f)));D[k].push(...add.map(r=>item(r.f)));}
+ await save();preview=queue.shift()||null;if(preview)page=preview.k;render();toast(preview?'Đã lưu. Xem tiếp sheet ngữ pháp':'Đã lưu')}
+function csv(t){const R=[[]];let c='',q=false;t=t.replace(/^\uFEFF/,'');for(let i=0;i<t.length;i++){const h=t[i];if(q){if(h==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=h}else if(h==='"')q=true;else if(h===','){R.at(-1).push(c);c=''}else if(h==='\n'){R.at(-1).push(c);c='';R.push([])}else if(h!=='\r')c+=h}R.at(-1).push(c);return R.filter(r=>r.some(x=>x))}
+async function excel(el){try{if(!window.XLSX)return toast('Chưa tải được thư viện Excel. Kiểm tra mạng.');
+ const wb=XLSX.read(await el.files[0].arrayBuffer()),read=(i,k)=>{const ws=wb.Sheets[wb.SheetNames[i]];return ws?{k,rows:mergeRows(XLSX.utils.sheet_to_json(ws,{header:1,raw:false}),K[k].cols.length)}:null};
+ const q=[read(0,'v'),read(1,'g')].filter(x=>x&&x.rows.length);if(!q.length)throw 0;
+ preview=q.shift();queue=q;page=preview.k;render()}catch(x){toast('File Excel không hợp lệ')}}
+async function imp(el,k){try{const f=el.files[0],t=await f.text(),n=K[k].cols.length;let r;if(f.name.endsWith('.json'))r=JSON.parse(t).map(x=>Array.isArray(x)?x:x.f||K[k].cols.map(c=>x[c]));else{r=csv(t);if(r[0]?.[0]===K[k].cols[0])r.shift()}
+ if(!r.length)throw 0;preview={k,rows:r.map(a=>{const f=K[k].cols.map((_,i)=>String(a[i]??''));return{f,flag:a.length!==n||f.includes('')?'Thiếu hoặc lệch trường':''}})};render()}catch(x){toast('File không hợp lệ')}}
+function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();toast('Đã xuất '+name)}
+const expCSV=k=>dl(k+'.csv','\uFEFF'+[K[k].cols,...D[k].map(x=>x.f)].map(r=>r.map(c=>'"'+c.replace(/"/g,'""')+'"').join(',')).join('\n'));
+async function restore(el){try{const d=JSON.parse(await el.files[0].text());if(!['v','g','log'].every(k=>Array.isArray(d[k]))||![...d.v,...d.g].every(x=>Array.isArray(x.f)))throw 0;if(!confirm('Thay toàn bộ dữ liệu hiện tại bằng backup?'))return;D={...d,set:d.set||D.set};await save();render();toast('Đã khôi phục')}catch(x){toast('Backup không hợp lệ')}}
+async function wipe(){if(!confirm('Xóa toàn bộ dữ liệu?'))return;D={v:[],g:[],log:[],set:D.set};await save();render();toast('Đã xóa')}
+function tog(k){D.set[k]=!D.set[k];save();render()}
+function setup(k){
+ const modes=k==='v'?[['mix','Ngẫu nhiên hai chiều'],['ev','Anh → Việt'],['ve','Việt → Anh']]:[['rec','Nhận biết (tên → giải thích)'],['str','Nhận diện cấu trúc'],['ana','Phân tích ví dụ']];
+ return`<div class="box row"><select id="${k}m">${opt(modes)}</select><select id="${k}s" ${k==='g'?'onchange="$(\'#pick\').hidden=this.value!==\'pick\'"':''}>${opt([['all','Tất cả'],['fav','Yêu thích'],['wrong','Vừa sai'],['hard','Khó / hay sai'],['due','Mới và đến hạn'],...(k==='g'?[['pick','Chọn chủ điểm']]:[])])}</select><label>Số thẻ <input id="${k}n" type="number" min="1" value="20" style="width:80px"></label>${btn('Bắt đầu',`start('${k}')`,'p')}${k==='g'?`<div id="pick" hidden>${D.g.map(x=>`<label style="display:block"><input type="checkbox" value="${x.id}"> ${e(x.f[0])}</label>`).join('')}</div>`:''}</div>`}
+function start(k){const s=$(`#${k}s`).value,ids=[...document.querySelectorAll('#pick input:checked')].map(i=>i.value);
+ const a=D[k].filter(x=>({all:1,fav:x.fav,wrong:x.lapse,hard:weak(x),due:!x.n||x.due<=Date.now(),pick:ids.includes(x.id)})[s]);
+ if(!a.length)return toast('Không có mục phù hợp');
+ S={k,mode:$(`#${k}m`).value,q:shuf(a).slice(0,Math.max(1,+$(`#${k}n`).value||20)),i:0,ok:0,no:0,t:Date.now(),log:null};next()}
+function next(){const x=S.q[S.i];if(!x)return render();S.tries=0;S.done=false;S.shown=false;S.msg='';S.dir=S.mode==='mix'?(Math.random()<.5?'ev':'ve'):S.mode;
+ const others=shuf([...new Set(D.g.map(y=>y.f[0]))].filter(n=>n!==x.f[0])).slice(0,3);
+ S.opts=S.k==='g'&&S.mode!=='rec'&&others.length?shuf([x.f[0],...others]):null;render()}
+function study(){const{k,q,i}=S,x=q[i];
+ if(!x){$('main').innerHTML=`<h1>Xong phiên</h1><p>Đúng ${S.ok}, sai ${S.no}.</p>${btn('Học lại bộ này','again()','p')} ${btn('Thoát','S=null;render()')}`;return}
+ let ask,prompt;
+ if(k==='v'){ask=S.dir==='ev'?x.f[0]:x.f[2];prompt=S.dir==='ev'?'Nghĩa tiếng Việt là gì?':'Từ tiếng Anh là gì?'}
+ else{[ask,prompt]=S.mode==='rec'?[x.f[0],'Nghĩa là gì, cấu trúc ra sao, dùng khi nào?']:S.mode==='str'?[x.f[2],'Đây là cấu trúc của ngữ pháp nào?']:[x.f[3],'Câu này dùng ngữ pháp nào? Phần nào thể hiện, và vì sao dùng?']}
+ const rec=S.mode==='rec';
+ $('main').innerHTML=`<div class="row"><b>${i+1}/${q.length}</b><span class="ok">Đúng ${S.ok}</span><span class="no">Sai ${S.no}</span><span>${S.ok+S.no?Math.round(100*S.ok/(S.ok+S.no)):0}%</span>${btn('Thoát','S=null;render()')}${btn('Toàn màn hình','document.documentElement.requestFullscreen?.()')}</div><div class="box"><div class="big">${e(ask)}</div><p>${prompt}</p>${S.done||S.shown?'':rec?`<textarea id="ans" rows="3"></textarea>${btn('Xem đáp án','S.shown=true;study()','p')}`:S.opts?S.opts.map((o,j)=>`<div>${btn(e(o),`answer(S.opts[${j}])`)}</div>`).join(''):`<div class="row"><input id="ans" autocomplete="off" onkeydown="if(event.key==='Enter'){event.stopPropagation();answer(this.value)}">${btn('Trả lời',"answer($('#ans').value)",'p')}</div>`}<p class="no">${S.msg}</p>${S.done||S.shown?info(k,x):''}${S.shown&&!S.done?`<div class="row">Tự chấm: ${btn('Tớ nhớ đúng','finish(true)')}${btn('Chưa đúng','finish(false)')}</div>`:''}${S.done?btn('Thẻ tiếp (Enter)','forward()','p'):''}</div>`;$('#ans')?.focus()}
+const norm=s=>s.normalize('NFC').toLowerCase().replace(/\([^)]*\)/g,'').replace(/[.!?"']/g,'').replace(/\s+/g,' ').trim();
+function answer(v){if(S.done||!v.trim())return;const x=S.q[S.i],t=S.k==='g'?x.f[0]:S.dir==='ev'?x.f[2]:x.f[0];
+ if([t,...t.split(/[,;\/]/)].map(norm).includes(norm(v)))return finish(true);
+ beep(false);if(++S.tries>=3)return finish(false,true);S.msg=`Chưa đúng, còn ${3-S.tries} lần.`;study()}
+function beep(ok){if(!D.set.sound)return;try{const c=beep.c||=new AudioContext(),o=c.createOscillator(),g=c.createGain();g.gain.value=.08;o.frequency.value=ok?880:220;o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+.15)}catch(x){}}
+function finish(ok,quiet){const x=S.q[S.i];S.done=true;S.msg=ok?'':'Đáp án đúng ở bên dưới.';if(!quiet)beep(ok);
+ x.n++;x.last=Date.now();x.lapse=!ok;
+ if(ok){x.ok++;S.ok++;if(!S.tries)x.box=Math.min(5,x.box+1)}else{x.bad++;S.no++;x.box=0}
+ x.due=Date.now()+(ok?[1,1,3,7,14,30][x.box]:0)*864e5;
+ if(!S.log){S.log={k:S.k,d:Date.now(),n:0,ok:0,sec:0};D.log.push(S.log)}
+ S.log.n++;S.log.ok+=ok;S.log.sec=(Date.now()-S.t)/1000;save();study()}
+function forward(){S.i++;S.q[S.i]?next():study()}
+function again(){S={...S,q:shuf(S.q),i:0,ok:0,no:0,t:Date.now(),log:null};next()}
+document.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&S?.done&&S.q[S.i]){ev.preventDefault();forward()}});
+const rq=indexedDB.open('toeic-study',1);
+rq.onupgradeneeded=()=>rq.result.createObjectStore('kv');
+rq.onsuccess=()=>{db=rq.result;const g=db.transaction('kv').objectStore('kv').get('data');g.onsuccess=()=>{if(g.result)D=g.result;render()}};
+rq.onerror=()=>$('main').textContent='Trình duyệt chặn IndexedDB. Hãy tải file về và mở bằng Chrome hoặc Edge.';
+</script></body></html>
